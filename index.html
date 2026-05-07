@@ -1,0 +1,436 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>GeoAdventure: Geometri Ruang XII</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        body {
+            margin: 0;
+            overflow: hidden;
+            background: #222;
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+        }
+        canvas {
+            display: block;
+            background: #87CEEB; /* Sky Blue */
+            margin: 0 auto;
+            image-rendering: pixelated;
+        }
+        #ui-layer {
+            position: absolute;
+            top: 10px;
+            left: 10px;
+            color: white;
+            text-shadow: 2px 2px 0 #000;
+            pointer-events: none;
+            width: 100%;
+            z-index: 10;
+        }
+        #quiz-overlay {
+            display: none;
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            background: rgba(255, 255, 255, 0.95);
+            padding: 2rem;
+            border-radius: 1rem;
+            box-shadow: 0 0 20px rgba(0,0,0,0.5);
+            width: 90%;
+            max-width: 500px;
+            text-align: center;
+            z-index: 100;
+        }
+        .btn-choice {
+            display: block;
+            width: 100%;
+            margin: 10px 0;
+            padding: 10px;
+            background: #3b82f6;
+            color: white;
+            border: none;
+            border-radius: 5px;
+            cursor: pointer;
+            transition: background 0.2s;
+        }
+        .btn-choice:hover { background: #2563eb; }
+        #msg-box {
+            position: absolute;
+            bottom: 20px;
+            left: 50%;
+            transform: translateX(-50%);
+            background: rgba(0,0,0,0.8);
+            color: white;
+            padding: 12px 24px;
+            border-radius: 30px;
+            display: none;
+            font-weight: bold;
+            border: 2px solid white;
+            z-index: 50;
+        }
+        #audio-btn {
+            position: absolute;
+            top: 10px;
+            right: 10px;
+            background: rgba(0,0,0,0.5);
+            color: white;
+            padding: 8px 15px;
+            border-radius: 5px;
+            border: 1px solid white;
+            cursor: pointer;
+            z-index: 1000;
+        }
+    </style>
+</head>
+<body>
+
+<button id="audio-btn" onclick="toggleAudio()">Mulai Musik 🎵</button>
+
+<div id="ui-layer">
+    <div class="text-2xl font-bold">Skor: <span id="score-val">0</span></div>
+    <div class="text-lg">Materi: Geometri Ruang (Dimensi Tiga)</div>
+</div>
+
+<div id="quiz-overlay">
+    <h2 id="quiz-title" class="text-xl font-bold mb-4 text-blue-600">TANTANGAN GEOMETRI!</h2>
+    <p id="quiz-question" class="mb-6 text-gray-800 font-medium"></p>
+    <div id="quiz-choices"></div>
+</div>
+
+<div id="msg-box"></div>
+
+<canvas id="gameCanvas"></canvas>
+
+<script>
+    const canvas = document.getElementById('gameCanvas');
+    const ctx = canvas.getContext('2d');
+    const quizOverlay = document.getElementById('quiz-overlay');
+    const quizQuestion = document.getElementById('quiz-question');
+    const quizChoices = document.getElementById('quiz-choices');
+    const scoreVal = document.getElementById('score-val');
+    const msgBox = document.getElementById('msg-box');
+    const audioBtn = document.getElementById('audio-btn');
+
+    // Konfigurasi Game
+    const GRAVITY = 0.5;
+    const JUMP_FORCE = -12;
+    const PLAYER_SPEED = 5;
+
+    let score = 0;
+    let isPaused = false;
+    let cameraX = 0;
+
+    // AUDIO SYSTEM (Enhanced Adventure Synth)
+    let audioCtx = null;
+    let musicStarted = false;
+    let musicTimer = null;
+
+    function playNote(freq, duration, type = 'square', volume = 0.1, fadeOut = true) {
+        if (!audioCtx) return;
+        try {
+            const osc = audioCtx.createOscillator();
+            const gain = audioCtx.createGain();
+            osc.type = type;
+            osc.frequency.setValueAtTime(freq, audioCtx.currentTime);
+            gain.gain.setValueAtTime(volume, audioCtx.currentTime);
+            if (fadeOut) {
+                gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + duration);
+            }
+            osc.connect(gain);
+            gain.connect(audioCtx.destination);
+            osc.start();
+            osc.stop(audioCtx.currentTime + duration);
+        } catch (e) {}
+    }
+
+    // Melodi Adventure Santai (Progresi C - Am - F - G)
+    const melody = [
+        329.63, 392.00, 523.25, 493.88, // E4, G4, C5, B4
+        440.00, 349.23, 392.00, 261.63, // A4, F4, G4, C4
+        329.63, 392.00, 523.25, 587.33, // E4, G4, C5, D5
+        659.25, 523.25, 440.00, 392.00  // E5, C5, A4, G4
+    ];
+    let melodyIndex = 0;
+
+    function playMusicLoop() {
+        if (!musicStarted) return;
+        
+        // Lead Melody
+        playNote(melody[melodyIndex], 0.6, 'triangle', 0.06);
+        
+        // Bass/Harmony Santai setiap ketukan ganjil
+        if (melodyIndex % 4 === 0) {
+            const bassFreqs = [130.81, 110.00, 87.31, 98.00]; // C3, A2, F2, G2
+            playNote(bassFreqs[Math.floor(melodyIndex/4)], 1.2, 'sine', 0.04);
+        }
+
+        melodyIndex = (melodyIndex + 1) % melody.length;
+        musicTimer = setTimeout(playMusicLoop, 400); // Tempo santai
+    }
+
+    function toggleAudio() {
+        if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+        if (audioCtx.state === 'suspended') audioCtx.resume();
+
+        if (!musicStarted) {
+            musicStarted = true;
+            audioBtn.textContent = "Matikan Musik 🔇";
+            playMusicLoop();
+        } else {
+            musicStarted = false;
+            audioBtn.textContent = "Mulai Musik 🎵";
+            clearTimeout(musicTimer);
+        }
+    }
+
+    function playJumpSound() {
+        playNote(300, 0.15, 'triangle', 0.1);
+        setTimeout(() => playNote(450, 0.15, 'triangle', 0.08), 50);
+    }
+
+    function playCorrectSound() {
+        playNote(523.25, 0.1, 'sine', 0.15);
+        setTimeout(() => playNote(659.25, 0.1, 'sine', 0.15), 80);
+        setTimeout(() => playNote(783.99, 0.3, 'sine', 0.15), 160);
+    }
+
+    // Data Pertanyaan
+    const questions = [
+        {
+            q: "Diketahui kubus ABCD.EFGH dengan rusuk 6 cm. Jarak titik A ke titik G (diagonal ruang) adalah...",
+            a: ["6√2 cm", "6√3 cm", "12 cm", "6 cm"],
+            correct: 1
+        },
+        {
+            q: "Pada kubus ABCD.EFGH, rusuk = 4 cm. Jarak titik A ke C (diagonal bidang) adalah...",
+            a: ["4√2 cm", "4√3 cm", "8 cm", "2√2 cm"],
+            correct: 0
+        },
+        {
+            q: "Kubus ABCD.EFGH rusuk 10 cm. Titik P adalah titik tengah FG. Jarak titik A ke P adalah...",
+            a: ["10 cm", "15 cm", "5√5 cm", "5√6 cm"],
+            correct: 2
+        },
+        {
+            q: "Jika rusuk kubus adalah 'a', maka jarak titik sudut ke diagonal ruang yang tidak melaluinya adalah...",
+            a: ["a/2 √6", "a/3 √6", "a/2 √2", "a/3 √3"],
+            correct: 1
+        }
+    ];
+
+    let currentQuestionIndex = 0;
+
+    // State Input
+    const keys = { right: false, left: false, up: false };
+
+    window.addEventListener('keydown', e => {
+        if (e.code === 'ArrowRight' || e.code === 'KeyD') keys.right = true;
+        if (e.code === 'ArrowLeft' || e.code === 'KeyA') keys.left = true;
+        if ((e.code === 'ArrowUp' || e.code === 'Space' || e.code === 'KeyW') && !player.jumping) {
+            player.dy = JUMP_FORCE;
+            player.jumping = true;
+            playJumpSound();
+        }
+    });
+
+    window.addEventListener('keyup', e => {
+        if (e.code === 'ArrowRight' || e.code === 'KeyD') keys.right = false;
+        if (e.code === 'ArrowLeft' || e.code === 'KeyA') keys.left = false;
+    });
+
+    // Entitas Player
+    const player = {
+        x: 100,
+        y: 100, 
+        width: 32,
+        height: 48,
+        dx: 0,
+        dy: 0,
+        jumping: false,
+        color: '#ff5555'
+    };
+
+    // Objek Level
+    const platforms = [
+        { x: -500, y: 450, w: 1000, h: 300 }, 
+        { x: 600, y: 350, w: 200, h: 300 },  
+        { x: 900, y: 250, w: 200, h: 20 },
+        { x: 1200, y: 350, w: 250, h: 20 },
+        { x: 1600, y: 450, w: 1000, h: 300 },
+    ];
+
+    // Item Kuis
+    const quizBlocks = [
+        { x: 400, y: 220, w: 40, h: 40, active: true, id: 0 },
+        { x: 1000, y: 120, w: 40, h: 40, active: true, id: 1 },
+        { x: 1300, y: 200, w: 40, h: 40, active: true, id: 2 },
+    ];
+
+    function showMessage(text) {
+        msgBox.textContent = text;
+        msgBox.style.display = 'block';
+        setTimeout(() => { msgBox.style.display = 'none'; }, 3000);
+    }
+
+    function triggerQuiz(index) {
+        isPaused = true;
+        currentQuestionIndex = index % questions.length;
+        const qData = questions[currentQuestionIndex];
+        
+        quizQuestion.textContent = qData.q;
+        quizChoices.innerHTML = '';
+        
+        qData.a.forEach((choice, i) => {
+            const btn = document.createElement('button');
+            btn.className = 'btn-choice';
+            btn.textContent = choice;
+            btn.onclick = () => checkAnswer(i);
+            quizChoices.appendChild(btn);
+        });
+
+        quizOverlay.style.display = 'block';
+    }
+
+    function checkAnswer(choiceIdx) {
+        const qData = questions[currentQuestionIndex];
+        if (choiceIdx === qData.correct) {
+            score += 100;
+            scoreVal.textContent = score;
+            showMessage("BENAR! +100 Poin");
+            playCorrectSound();
+        } else {
+            showMessage("SALAH! Coba pelajari lagi konsepnya.");
+            playNote(150, 0.4, 'sawtooth', 0.1); 
+        }
+        
+        quizOverlay.style.display = 'none';
+        isPaused = false;
+        requestAnimationFrame(update);
+    }
+
+    function update() {
+        if (isPaused) return;
+
+        if (keys.right) player.dx = PLAYER_SPEED;
+        else if (keys.left) player.dx = -PLAYER_SPEED;
+        else player.dx = 0;
+
+        player.x += player.dx;
+        player.dy += GRAVITY;
+        player.y += player.dy;
+
+        platforms.forEach(p => {
+            if (player.x < p.x + p.w && player.x + player.width > p.x &&
+                player.y < p.y + p.h && player.y + player.height > p.y) {
+                if (player.dy > 0 && player.y + player.height - player.dy <= p.y) {
+                    player.y = p.y - player.height;
+                    player.dy = 0;
+                    player.jumping = false;
+                }
+            }
+        });
+
+        quizBlocks.forEach(b => {
+            if (b.active && 
+                player.x < b.x + b.w && player.x + player.width > b.x &&
+                player.y < b.y + b.h && player.y + player.height > b.y) {
+                if (player.dy < 0 && player.y >= b.y + b.h + player.dy) {
+                    b.active = false;
+                    player.dy = 2;
+                    triggerQuiz(b.id);
+                }
+            }
+        });
+
+        if (player.y > canvas.height + 200) {
+            player.x = 100;
+            player.y = 100;
+            player.dy = 0;
+            showMessage("Aduh! Hati-hati jangan jatuh.");
+        }
+
+        cameraX = player.x - canvas.width / 3;
+        if (cameraX < -200) cameraX = -200;
+
+        draw();
+        requestAnimationFrame(update);
+    }
+
+    function draw() {
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+        ctx.save();
+        ctx.translate(-cameraX, 0);
+
+        // Langit/Awan
+        ctx.fillStyle = "white";
+        ctx.globalAlpha = 0.7;
+        [200, 800, 1400, 2000].forEach(cx => {
+            ctx.beginPath();
+            ctx.arc(cx, 100, 30, 0, Math.PI * 2);
+            ctx.arc(cx + 40, 100, 40, 0, Math.PI * 2);
+            ctx.arc(cx + 80, 100, 30, 0, Math.PI * 2);
+            ctx.fill();
+        });
+        ctx.globalAlpha = 1.0;
+
+        // Platform
+        platforms.forEach(p => {
+            ctx.fillStyle = '#5d4037'; 
+            ctx.fillRect(p.x, p.y, p.w, p.h);
+            ctx.fillStyle = '#4caf50';
+            ctx.fillRect(p.x, p.y, p.w, 15);
+            ctx.fillStyle = '#4e342e';
+            for(let i=40; i<p.w; i+=100) {
+                ctx.fillRect(p.x + i, p.y + 40, 20, 20);
+            }
+        });
+
+        // Quiz Blocks
+        quizBlocks.forEach(b => {
+            if (b.active) {
+                ctx.fillStyle = '#ffc107'; 
+                ctx.fillRect(b.x, b.y, b.w, b.h);
+                ctx.strokeStyle = '#795548';
+                ctx.lineWidth = 3;
+                ctx.strokeRect(b.x, b.y, b.w, b.h);
+                ctx.fillStyle = '#795548';
+                ctx.font = "bold 24px Arial";
+                ctx.fillText("?", b.x + 13, b.y + 30);
+            } else {
+                ctx.fillStyle = '#b0bec5';
+                ctx.fillRect(b.x, b.y, b.w, b.h);
+            }
+        });
+
+        // Player
+        ctx.fillStyle = player.color;
+        ctx.fillRect(player.x, player.y, player.width, player.height);
+        ctx.fillStyle = 'white';
+        const eyeOffset = player.dx >= 0 ? 20 : 4;
+        ctx.fillRect(player.x + eyeOffset, player.y + 10, 8, 8);
+        ctx.fillStyle = 'black';
+        ctx.fillRect(player.x + eyeOffset + 4, player.y + 12, 4, 4);
+        ctx.fillStyle = '#d32f2f';
+        ctx.fillRect(player.x - 2, player.y - 4, player.width + 4, 10);
+
+        ctx.restore();
+    }
+
+    function resize() {
+        canvas.width = window.innerWidth;
+        canvas.height = window.innerHeight;
+    }
+
+    window.addEventListener('resize', resize);
+    
+    window.onload = () => {
+        resize();
+        update();
+        showMessage("Musik adventure santai siap! Klik tombol Musik.");
+    };
+</script>
+
+</body>
+</html>
